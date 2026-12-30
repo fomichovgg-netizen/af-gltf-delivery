@@ -1,0 +1,30 @@
+# AF · glTF Delivery
+
+**Will this export travel?** Check a local glTF 2.0 delivery for missing textures, a truncated binary buffer, or an out-of-range buffer view before handing it off. One Python file, standard library only. Nothing is uploaded or downloaded.
+
+```sh
+python check_delivery.py examples/triangle.gltf
+# PASS: 1 buffer(s), 1 view(s), 0 image(s)
+python check_delivery.py --json path/to/level.glb
+python -m unittest -v test_delivery
+```
+
+**Requires Python 3.9+.** Exit 0: delivery checks passed; 1: asset failed; 2: invalid CLI usage. Stops at the first issue. JSON output includes a stable category, location, and reason:
+
+```json
+{"ok": false, "code": "VIEW_RANGE", "where": "bufferViews[0]", "reason": "bufferView exceeds declared buffer"}
+```
+
+| Checks | Intentional boundaries |
+| --- | --- |
+| Local buffer/image references, embedded data URIs, declared sizes, core buffer-view ranges | Offline portable bundles only. Remote URLs, parent paths and symlinks that point outside the asset folder are rejected. |
+| GLB v2 header, chunk order, boundaries and alignment, BIN padding | Reads JSON up to 32 MiB; seeks over binary chunks. Embedded base64 can use additional memory. External binaries are only inspected for file type and size. |
+| Embedded image indices and MIME declaration | Does not decode images, validate accessor layouts, inspect extensions, render a scene, or certify full glTF conformance. |
+
+An external binary may be larger than its declared buffer; a view may **not** borrow those extra bytes. The sample triangle is generated from three anonymous coordinates. No production assets, telemetry, plugins, or rendering engine required. Run against a stationary local export, not a directory being edited concurrently. For full semantic validation, use the [Khronos validator](https://github.com/KhronosGroup/glTF-Validator) and test in your target engine. [Format specification](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html).
+
+### По-русски
+
+Проверяет, что после переноса экспорта на другой компьютер не потеряются внешние файлы и что указанные в модели диапазоны данных помещаются в буферы. Например, если файл текстуры забыли положить рядом с моделью, проверка укажет на её поле `images[n].uri`. Команды выше одинаковы для Windows, Linux и macOS; в Windows вместо `python` можно использовать `py -3`. Это проверка комплектации, а не визуальная приёмка и не замена полному валидатору glTF.
+
+MIT · Original source and synthetic fixture.
