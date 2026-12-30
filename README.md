@@ -2,6 +2,14 @@
 
 **Will this export travel?** Check a local glTF 2.0 delivery for missing textures, a truncated binary buffer, or an out-of-range buffer view before handing it off. One Python file, standard library only. Nothing is uploaded or downloaded.
 
+## Download · Скачать
+
+[Complete ZIP (including the example and tests)](af-gltf-delivery-recovery-source.zip) · [MIT](LICENSE)
+
+Extract the complete ZIP into a new directory and run the commands below from its `af-gltf-delivery/` folder. This repository page contains the CLI source; the complete archive includes `examples/triangle.gltf`. The [SHA256SUMS](SHA256SUMS) file lists source-file checksums, not the ZIP checksum.
+
+Скачайте полный архив и распакуйте в отдельный каталог. Пример модели и тесты уже внутри.
+
 ```sh
 python check_delivery.py examples/triangle.gltf
 # PASS: 1 buffer(s), 1 view(s), 0 image(s)
