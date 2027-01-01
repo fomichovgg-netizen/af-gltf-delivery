@@ -13,6 +13,7 @@ from urllib.parse import unquote_to_bytes
 JSON_LIMIT = 32 * 1024 * 1024
 JSON_CHUNK = b"JSON"
 BIN_CHUNK = b"BIN\0"
+RESERVED_WINDOWS = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\..*)?\Z", re.I)
 
 
 class Problem(ValueError):
@@ -106,14 +107,23 @@ def uri_size(uri, root, where):
             except (ValueError, binascii.Error) as err:
                 raise Problem("DATA_URI", where, "invalid base64") from err
         return len(payload)
+    # Raw query/fragment syntax is outside the portable delivery profile.
+    # An escaped %23 is instead a literal, portable filename character.
+    require("?" not in uri and "#" not in uri, "LOCAL_PATH", where,
+            "expected portable relative path under asset directory")
     try:
         name = unquote_to_bytes(uri).decode("utf-8")
     except (UnicodeError, ValueError) as err:
         raise Problem("URI", where, "path is not UTF-8") from err
     parts = name.split("/")
-    require(not name.startswith("/") and not re.search(r"[:\\?#\x00-\x1f\x7f]", name)
+    require(not name.startswith("/") and not re.search(r'[:\\?<>"|*\x00-\x1f\x7f]', name)
             and ".." not in parts and name not in {".", ""}, "LOCAL_PATH", where,
             "expected portable relative path under asset directory")
+    # Keep ordinary URL dot segments and inner spaces, but check named
+    # components before filesystem resolution on every operating system.
+    require(all(p in {"", "."} or
+                (not p.endswith((".", " ")) and not RESERVED_WINDOWS.fullmatch(p))
+                for p in parts), "LOCAL_PATH", where, "non-portable Windows path component")
     try:
         target = (root / name).resolve(strict=True)
         require(target.is_relative_to(root), "LOCAL_PATH", where, "points outside asset directory")

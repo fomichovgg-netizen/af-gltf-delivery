@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import quote
 
 from check_delivery import validate, Problem
 
@@ -95,6 +96,65 @@ class DeliveryTests(unittest.TestCase):
                     "data.bin:other", "a%00b"):
             with self.subTest(uri=uri):
                 self.fail_with("LOCAL_PATH", self.write(images=[{"uri": uri}]))
+
+    def test_escaped_literal_hash_and_single_decode(self):
+        for name, uri in (("model #1.bin", "model%20%231.bin"),
+                          ("literal%23.bin", "literal%2523.bin"),
+                          ("#mesh.bin", "%23mesh.bin")):
+            with self.subTest(name=name):
+                (self.root / name).write_bytes(b"ABCD")
+                self.assertTrue(validate(self.write(buffers=[{**self.buf, "uri": uri}]))["ok"])
+
+    def test_raw_query_and_fragment_unchanged(self):
+        (self.root / "mesh#one.bin").write_bytes(b"ABCD")
+        for uri in ("mesh#one.bin", "mesh%23one.bin#frag", "mesh%23one.bin?q=1"):
+            with self.subTest(uri=uri):
+                self.fail_with("LOCAL_PATH", self.write(buffers=[{**self.buf, "uri": uri}]))
+        self.assertTrue(validate(self.write(buffers=[{**self.buf, "uri": "mesh%23one.bin"}]))["ok"])
+
+    def test_portable_windows_device_components(self):
+        names = ["CON", "prn.bin", "AuX.png", "nul.tar.gz", "COM1.bin", "LPT9.png"]
+        names += [p + d + ".bin" for p in ("COM", "lpt") for d in ("¹", "²", "³")]
+        for name in names:
+            for dest in (name, "textures/" + name, name + "/mesh.bin"):
+                with self.subTest(dest=dest):
+                    self.fail_with("LOCAL_PATH", self.write(images=[{"uri": quote(dest, safe="/")}]))
+
+    def test_portable_forbidden_characters_and_endings(self):
+        for name in ("bad<name.bin", "bad>name.bin", 'bad"name.bin',
+                     "bad|name.bin", "bad*name.bin", "bad?name.bin",
+                     "mesh.bin ", "mesh.bin.", "bad /mesh.bin", "bad./mesh.bin"):
+            with self.subTest(name=name):
+                self.fail_with("LOCAL_PATH", self.write(buffers=[{**self.buf, "uri": quote(name, safe="/")}]))
+
+    @unittest.skipIf(sys.platform == "win32", "Windows cannot create these ordinary filenames")
+    def test_existing_unportable_files_on_posix(self):
+        for name in ("aux.bin", "COM¹.bin", "bad|file.bin", "trailing.bin "):
+            with self.subTest(name=name):
+                (self.root / name).write_bytes(b"ABCD")
+                self.fail_with("LOCAL_PATH", self.write(buffers=[{**self.buf, "uri": quote(name)}]))
+        folder = self.root / "trailing."
+        folder.mkdir()
+        (folder / "mesh.bin").write_bytes(b"ABCD")
+        self.fail_with("LOCAL_PATH", self.write(buffers=[{**self.buf, "uri": "trailing./mesh.bin"}]))
+
+    def test_portable_nearby_names_and_dot_segment(self):
+        for name in ("console.bin", "COM10.bin", "LPT10.bin", "guide¹.bin",
+                     "COM⁴.bin", "name .bin", "a b.bin", ".hidden.bin", "grande_sphère.bin"):
+            with self.subTest(name=name):
+                (self.root / name).write_bytes(b"ABCD")
+                self.assertTrue(validate(self.write(buffers=[{**self.buf, "uri": "./" + quote(name)}]))["ok"])
+
+    def test_encoded_traversal_and_rooted_paths_still_rejected(self):
+        (self.root.parent / "outside.bin").write_bytes(b"ABCD")
+        for uri in ("%2e%2e/outside.bin", "folder%2F%2e%2e%2Foutside.bin",
+                    "%2foutside.bin", "%2F%2Fhost/mesh.bin", "folder/%2E%2E%2Fmesh.bin"):
+            with self.subTest(uri=uri):
+                self.fail_with("LOCAL_PATH", self.write(buffers=[{**self.buf, "uri": uri}]))
+        # Decode once: a literal percent sequence is an ordinary local name.
+        folder = self.root / "%2e%2e"
+        folder.mkdir(); (folder / "mesh.bin").write_bytes(b"ABCD")
+        self.assertTrue(validate(self.write(buffers=[{**self.buf, "uri": "%252e%252e/mesh.bin"}]))["ok"])
 
     def test_invalid_pct(self):
         self.fail_with("URI", self.write(images=[{"uri": "a%Qx"}]))
